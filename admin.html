@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bihar Ride Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FFF3EA;color:#2B2750;font:16px/1.4 Roboto,system-ui,sans-serif}
+#app{max-width:520px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:34px;margin:10px 0 6px}h3{margin:18px 0 8px}
+.badge{display:inline-block;background:#FF7F50;border:2px solid #2B2750;border-radius:20px;padding:4px 12px;font-weight:700;font-size:14px;transform:rotate(-3deg)}
+.card{background:#fff;border:2px solid #2B2750;border-radius:20px;box-shadow:4px 4px 0 #2B2750;padding:14px 16px;margin:0 0 14px}
+.btn{padding:11px 16px;border:2px solid #2B2750;border-radius:14px;background:#FF7F50;color:#2B2750;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;margin:6px 6px 0 0}
+.btn.alt{background:#fff}.btn.full{display:block;width:100%;margin:10px 0}.btn:disabled{opacity:.5}
+input{width:100%;padding:13px;border:2px solid #2B2750;border-radius:14px;font:inherit;background:#fff;color:#2B2750;margin:6px 0}
+label{font-weight:700;font-size:14px}
+.m{color:#6b6790;font-size:14px;margin:4px 0}
+.err{color:#b3261e;font-weight:700;margin:8px 0}
+.tag{display:inline-block;border:2px solid #2B2750;border-radius:10px;padding:1px 8px;font-size:13px;font-weight:700;background:#FFD9C7}
+.tag.ok{background:#CFF0D4}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <span class="badge">Bihar Ride</span>
+  <div id="cfg" class="err"></div>
+
+  <div id="login">
+    <h1>Admin login</h1>
+    <label for="em">Email</label><input id="em" type="email" autocomplete="username">
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+    <div id="err" class="err"></div>
+    <button id="go" class="btn full">Login</button>
+  </div>
+
+  <div id="panel" hidden>
+    <h1>Admin panel</h1>
+    <p class="m" id="who"></p>
+    <button id="out" class="btn alt">Logout</button>
+    <p id="sum" class="m"></p>
+    <div class="card"><label for="cm">Commission (% per ride)</label><input id="cm" type="number" min="0" max="100" step="0.1" inputmode="decimal"><button id="cs" class="btn">Save commission</button></div>
+    <h3>Captains</h3><div id="caps"></div>
+    <h3>Rides</h3><div id="rides"></div>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let auth=null,db=null,caps={},rides=[],on=false,rate=0;
+const ok=typeof firebase!=='undefined'&&window.FB&&!/PASTE/.test(FB.apiKey+FB.databaseURL);
+if(!ok){$('cfg').textContent='Firebase connect nahi hai. firebase-config.js me details bharo.';$('go').disabled=true}
+else{
+  firebase.initializeApp(FB);auth=firebase.auth();db=firebase.database();
+  auth.onAuthStateChanged(u=>{
+    if(u&&String(u.email).toLowerCase()===String(FB.adminEmail).toLowerCase())openP(u);
+    else{
+      if(u){auth.signOut();$('err').textContent='Ye admin account nahi hai.'}
+      closeP();
+    }
+  });
+}
+function openP(u){
+  $('login').hidden=true;$('panel').hidden=false;$('who').textContent='Logged in: '+u.email;
+  if(on)return;on=true;
+  db.ref('captains').on('value',s=>{caps=s.val()||{};draw()},()=>{$('cfg').textContent='Captains load nahi hue. Rules check karo.'});
+  db.ref('settings/commission').on('value',s=>{rate=Number(s.val())||0;if(document.activeElement!==$('cm'))$('cm').value=rate;draw()},()=>{});
+  db.ref('rides').on('value',s=>{rides=Object.values(s.val()||{}).sort((a,b)=>b.id-a.id);draw()},()=>{$('cfg').textContent='Rides load nahi hui. Rules check karo.'});
+}
+function closeP(){
+  if(db&&on){db.ref('captains').off();db.ref('rides').off();db.ref('settings/commission').off();on=false}
+  $('panel').hidden=true;$('login').hidden=false;$('pw').value='';
+}
+const doneR=()=>rides.filter(r=>r.status==='done');
+const sumF=l=>l.reduce((t,r)=>t+(Number(r.fare)||0),0);
+const dues=id=>{const d=doneR().filter(r=>r.capuid===id),f=sumF(d);return '<p class="m">Done rides: '+d.length+' · Fare: ₹'+f+' · Commission ('+rate+'%): ₹'+(f*rate/100).toFixed(2)+'</p>'};
+function draw(){
+  const list=Object.keys(caps).map(p=>Object.assign({id:p},caps[p])).sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1)||(b.t||0)-(a.t||0));
+  $('sum').textContent='Pending captains: '+list.filter(c=>c.status==='pending').length+' · Total rides: '+rides.length+' · Commission earned ('+rate+'%): ₹'+(sumF(doneR())*rate/100).toFixed(2);
+  $('caps').innerHTML=list.length?list.map(c=>'<div class="card"><span class="tag'+(c.status==='approved'?' ok':'')+'">'+esc(c.status)+'</span> <b>'+esc(c.name)+'</b> ('+esc(c.vehicle)+')<p class="m">'+esc(c.phone)+'</p>'+dues(c.id)
+    +(c.status!=='approved'?'<button class="btn" data-p="'+esc(c.id)+'" data-s="approved">Approve</button>':'')
+    +(c.status!=='rejected'?'<button class="btn alt" data-p="'+esc(c.id)+'" data-s="rejected">Reject</button>':'')+'</div>').join(''):'<p class="m">Abhi koi captain nahi.</p>';
+  $('rides').innerHTML=rides.length?rides.map(r=>'<div class="card"><span class="tag">'+esc(r.status)+'</span> '+esc(r.from&&r.from.label)+' → '+esc(r.to&&r.to.label)
+    +'<p class="m">'+Number(r.km||0).toFixed(1)+' km · ₹'+esc(r.fare)+' · '+esc(r.pay)+'<br>Customer: '+esc(r.cust)+' ('+esc(r.phone)+')'+(r.cap?'<br>Captain: '+esc(r.cap.name)+' ('+esc(r.cap.phone)+')':'')+'</p></div>').join(''):'<p class="m">Abhi koi ride nahi.</p>';
+}
+$('go').onclick=async()=>{
+  const e=$('em').value.trim(),p=$('pw').value;
+  if(!e||!p){$('err').textContent='Email aur password dono likho.';return}
+  $('err').textContent='';$('go').disabled=true;
+  try{await auth.signInWithEmailAndPassword(e,p)}
+  catch(x){$('err').textContent=(x&&/network/.test(x.code))?'Internet check karo.':'Email ya password galat hai.'}
+  $('go').disabled=false;
+};
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
+$('cs').onclick=()=>{
+  const v=parseFloat($('cm').value);
+  if(!db||!(v>=0&&v<=100)){alert('0 se 100 ke beech percent likho.');return}
+  db.ref('settings/commission').set(v).then(()=>alert('Commission save ho gaya.')).catch(()=>alert('Save nahi hua. Rules check karo.'));
+};
+$('out').onclick=()=>{if(auth)auth.signOut()};
+$('caps').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-p]');if(!b||!db)return;
+  db.ref('captains/'+b.dataset.p+'/status').set(b.dataset.s).catch(()=>alert('Update nahi hua. Internet ya rules check karo.'));
+});
+</script>
+</body>
+</html>

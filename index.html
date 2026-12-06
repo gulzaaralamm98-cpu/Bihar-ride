@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2B2750">
+<title>Bihar Ride</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FFF3EA;color:#2B2750;font:16px/1.4 Roboto,system-ui,sans-serif}
+#app{max-width:480px;margin:0 auto;padding:16px 16px 48px}
+.scr{display:none}.scr.on{display:block}
+h1{font-size:38px;margin:10px 0 6px}h2{margin:8px 0 12px}h3{margin:18px 0 8px}
+.badge{display:inline-block;background:#FF7F50;border:2px solid #2B2750;border-radius:20px;padding:4px 12px;font-weight:700;font-size:14px;transform:rotate(-3deg)}
+.card{display:block;width:100%;text-align:left;background:#fff;color:inherit;border:2px solid #2B2750;border-radius:20px;box-shadow:4px 4px 0 #2B2750;padding:14px 16px;margin:0 0 14px;font:inherit;cursor:pointer}
+.card b{display:block;font-size:20px;margin:4px 0}
+.card.sel{background:#FFD9C7}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.btn{display:block;width:100%;padding:14px;border:2px solid #2B2750;border-radius:14px;background:#FF7F50;color:#2B2750;font-family:inherit;font-size:17px;font-weight:700;cursor:pointer;margin:10px 0}
+.btn.alt{background:#fff}.btn:disabled{opacity:.45;cursor:not-allowed}
+.lnk{background:none;border:0;color:#2B2750;font:inherit;font-weight:700;padding:8px 0;cursor:pointer}
+input,select{width:100%;padding:13px;border:2px solid #2B2750;border-radius:14px;font:inherit;background:#fff;color:#2B2750;margin:6px 0}
+label{font-weight:700;font-size:14px}
+.m{color:#6b6790;font-size:14px;margin:8px 0}
+.err{color:#b3261e;font-weight:700;margin:8px 0}
+.fare{font-size:22px;font-weight:700;margin:12px 0 0}
+.tag{display:inline-block;border:2px solid #2B2750;border-radius:10px;padding:1px 8px;font-size:13px;font-weight:700;background:#FFD9C7}
+.ov{display:none;position:fixed;inset:0;background:#FFF3EA;z-index:2000;overflow:auto}
+.ov.on{display:block}.ov .in{max-width:480px;margin:0 auto;padding:16px}
+#mp{overflow:hidden}
+#map{position:absolute;left:0;right:0;top:0;bottom:170px}
+.pin{position:absolute;left:50%;top:calc((100% - 170px)/2);transform:translate(-50%,-100%);font-size:36px;z-index:1000;pointer-events:none}
+.bar{position:absolute;left:0;right:0;bottom:0;height:170px;background:#FFF3EA;border-top:2px solid #2B2750;padding:6px 16px;z-index:1001}
+#maddr{font-weight:700;min-height:40px;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="app">
+
+<div id="home" class="scr on">
+  <span class="badge">Built for Bihar</span>
+  <h1>Bihar Ride</h1>
+  <p>Book an auto or cab in Patna, Gaya, Muzaffarpur and more. Pay by UPI or cash.</p>
+  <button class="card" data-a="role" data-r="customer"><span>👤</span><b>I need a ride</b>Pick your pickup and drop, then follow your ride status.</button>
+  <button class="card" data-a="role" data-r="captain"><span>🚗</span><b>I want to drive</b>Sign up as a captain, go online and accept rides.</button>
+  <button id="lo" class="lnk" data-a="out" style="display:none">Logout</button>
+  <p id="dberr" class="err"></p>
+</div>
+
+<div id="reg" class="scr">
+  <button class="lnk" data-a="home">← Back</button>
+  <h2 id="regt">Login</h2>
+  <div id="aw">
+    <div id="nw"><label for="nm">Your name</label><input id="nm" maxlength="40" autocomplete="name"></div>
+    <label for="ph">Mobile number (10 digits)</label><input id="ph" type="tel" inputmode="numeric" maxlength="10" autocomplete="username">
+    <label for="pw">Password (min 6)</label><input id="pw" type="password" autocomplete="current-password">
+  </div>
+  <div id="vw" style="display:none"><label for="vh">Vehicle</label><select id="vh"><option>Bike</option><option>Auto</option><option>Cab</option></select></div>
+  <div id="rerr" class="err"></div>
+  <button id="rbtn" class="btn" data-a="reg">Continue</button>
+  <button id="mbtn" class="lnk" data-a="mode"></button>
+</div>
+
+<div id="book" class="scr">
+  <button class="lnk" data-a="home">← Home</button>
+  <h2>Where to?</h2>
+  <div class="row">
+    <button class="card" data-a="pf"><span class="m">Pickup</span><b id="pft">Choose pickup</b></button>
+    <button class="card" data-a="pt"><span class="m">Drop</span><b id="ptt">Choose drop</b></button>
+  </div>
+  <button class="btn alt" data-a="loc">Use my current location</button>
+  <div id="lerr" class="err"></div>
+  <label>Payment</label>
+  <div class="row"><button class="card sel" data-a="pay" data-v="UPI" style="text-align:center">UPI</button><button class="card" data-a="pay" data-v="Cash" style="text-align:center">Cash</button></div>
+  <div id="fare" class="fare"></div>
+  <button id="bk" class="btn" data-a="book" disabled>Book ride</button>
+  <h3>My rides</h3><div id="mine"></div>
+</div>
+
+<div id="cap" class="scr">
+  <button class="lnk" data-a="home">← Home</button>
+  <h2 id="cn">Captain</h2>
+  <div id="act"></div>
+  <h3>New ride requests</h3><div id="req"></div>
+</div>
+
+</div>
+
+<div id="pk" class="ov"><div class="in">
+  <button class="lnk" data-a="close">← Back</button>
+  <h2 id="pkt">Choose drop</h2>
+  <input id="q" placeholder="Search any place in India" autocomplete="off">
+  <button class="btn alt" data-a="map">📍 Choose on map</button>
+  <div id="res"></div>
+  <h3>Popular places</h3><div id="pop"></div>
+</div></div>
+
+<div id="mp" class="ov">
+  <div id="map"></div><div class="pin">📍</div>
+  <div class="bar"><button class="lnk" data-a="mback">← Back</button><div id="maddr"></div><button id="mok" class="btn" data-a="mok" disabled style="margin:4px 0">Confirm location</button></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ld=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
+const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const POP=[{label:'Patna Junction',lat:25.6013,lon:85.1376},{label:'Gaya Junction',lat:24.7985,lon:84.9996},{label:'Bodh Gaya Temple',lat:24.6961,lon:84.9912},{label:'Bhagalpur Junction',lat:25.248,lon:86.979},{label:'Muzaffarpur Junction',lat:26.118,lon:85.383}];
+let me=null,myR=[],reqA=[],actA=[],cap=null,capOn=false,off=[],DB=null,AU=null,mode='login',pick={from:null,to:null},pay='UPI',role='customer',field='to';
+const vals=s=>Object.values(s.val()||{});
+function initDb(){
+  if(typeof firebase==='undefined'||!firebase.auth||!window.FB||/PASTE/.test(String(FB.apiKey)+String(FB.databaseURL))){$('dberr').textContent='Database abhi connect nahi hai. firebase-config.js me Firebase ki details bharo.';return}
+  try{
+    firebase.initializeApp(FB);DB=firebase.database();AU=firebase.auth();
+    AU.onAuthStateChanged(u=>{
+      unwatch();$('lo').style.display=u?'block':'none';
+      if(!u){me=null;return}
+      const ph=String(u.email).split('@')[0];
+      me={uid:u.uid,name:u.displayName||(me&&me.uid===u.uid&&me.name)||ph,phone:ph};
+      watch();render();
+    });
+  }catch(e){$('dberr').textContent='Database start nahi hua. firebase-config.js check karo.'}
+}
+function watch(){
+  const u=me.uid;
+  const A=(ref,fn)=>{const h=s=>{fn(vals(s));render()};ref.on('value',h,()=>{$('dberr').textContent='Data nahi mil raha. Internet ya rules check karo.'});off.push(()=>ref.off('value',h))};
+  A(DB.ref('rides').orderByChild('cuid').equalTo(u),v=>{myR=v});
+  const cr=DB.ref('captains/'+u);
+  const ch=s=>{
+    cap=s.val();
+    if(cap&&cap.status==='approved'&&!capOn){capOn=true;
+      A(DB.ref('rides').orderByChild('status').equalTo('requested'),v=>{reqA=v});
+      A(DB.ref('rides').orderByChild('capuid').equalTo(u),v=>{actA=v});
+    }
+    render();
+  };
+  cr.on('value',ch);off.push(()=>cr.off('value',ch));
+}
+function unwatch(){off.forEach(f=>f());off=[];myR=[];reqA=[];actA=[];cap=null;capOn=false}
+const km=(a,b)=>{const t=x=>x*Math.PI/180,R=6371,p=t(b.lat-a.lat),q=t(b.lon-a.lon),h=Math.sin(p/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(q/2)**2;return 2*R*Math.asin(Math.min(1,Math.sqrt(h)))};
+const fare=d=>Math.round(30+12*d);
+const inr=n=>'₹'+n.toLocaleString('en-IN');
+
+function show(id){document.querySelectorAll('.scr').forEach(e=>e.classList.toggle('on',e.id===id))}
+function closeAll(){$('pk').classList.remove('on');$('mp').classList.remove('on')}
+
+function setMode(m){
+  mode=m;
+  $('aw').style.display=m==='vehicle'?'none':'block';
+  $('nw').style.display=m==='signup'?'block':'none';
+  $('vw').style.display=role==='captain'?'block':'none';
+  $('regt').textContent=m==='vehicle'?'Captain details':m==='signup'?'Create account':'Login';
+  $('mbtn').style.display=m==='vehicle'?'none':'block';
+  $('mbtn').textContent=m==='signup'?'Already have an account? Login':'New here? Create account';
+  $('rerr').textContent='';
+}
+function startRole(r){
+  role=r;
+  if(me){if(r==='captain'&&!cap){setMode('vehicle');show('reg');return}go();return}
+  setMode('login');show('reg');
+}
+function go(){show(role==='captain'?'cap':'book');render()}
+async function register(){
+  const phone=$('ph').value.trim(),pw=$('pw').value,name=$('nm').value.trim(),E=t=>{$('rerr').textContent=t};
+  E('');
+  if(!AU||!DB){E('Database connect nahi hai.');return}
+  if(mode!=='vehicle'){
+    if(mode==='signup'&&name.length<2){E('Apna naam likho.');return}
+    if(!/^[6-9]\d{9}$/.test(phone)){E('10 digit ka sahi mobile number likho.');return}
+    if(pw.length<6){E('Password kam se kam 6 akshar ka rakho.');return}
+  }
+  $('rbtn').disabled=true;
+  try{
+    const em=phone+'@biharride.app';
+    if(mode==='signup'){const c=await AU.createUserWithEmailAndPassword(em,pw);await c.user.updateProfile({displayName:name})}
+    else if(mode==='login')await AU.signInWithEmailAndPassword(em,pw);
+    const u=AU.currentUser,ph=String(u.email).split('@')[0];
+    me={uid:u.uid,name:u.displayName||name||ph,phone:ph};
+    if(role==='captain'){
+      const r=DB.ref('captains/'+me.uid),sn=await r.once('value');
+      if(!sn.exists())await r.set({name:me.name,phone:me.phone,vehicle:$('vh').value,status:'pending',t:firebase.database.ServerValue.TIMESTAMP});
+    }
+    go();
+  }catch(e){
+    const c=(e&&e.code)||'';
+    E(/email-already/.test(c)?'Ye number pehle se registered hai. Login karo.':/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'Number ya password galat hai.':/network/.test(c)?'Internet check karo.':'Kuch gadbad hui. Dobara try karo.');
+  }
+  $('rbtn').disabled=false;
+}
+
+function updateBook(){
+  $('pft').textContent=pick.from?pick.from.label:'Choose pickup';
+  $('ptt').textContent=pick.to?pick.to.label:'Choose drop';
+  let ok=false,t='';
+  if(pick.from&&pick.to){
+    const d=km(pick.from,pick.to);
+    if(d<0.05)t='Pickup aur drop alag chuno.';
+    else{t=d.toFixed(1)+' km · '+inr(fare(d));ok=true}
+  }
+  $('fare').textContent=t;$('bk').disabled=!ok;
+}
+function locate(){
+  $('lerr').textContent='';
+  if(!navigator.geolocation){$('lerr').textContent='Is phone me location nahi mil sakti. Pickup search karke chuno.';return}
+  $('lerr').textContent='Location dhoondh rahe hain...';
+  navigator.geolocation.getCurrentPosition(p=>{
+    pick.from={lat:p.coords.latitude,lon:p.coords.longitude,label:'My current location'};
+    $('lerr').textContent='';updateBook();
+  },()=>{$('lerr').textContent='Location permission nahi mili. Pickup search karke ya map se chuno.'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});
+}
+
+/* ---------- place picker ---------- */
+let rs=[],st=null,ac=null;
+function openPicker(f){
+  field=f;$('pkt').textContent=f==='to'?'Choose drop':'Choose pickup';
+  $('q').value='';$('res').innerHTML='';$('pk').classList.add('on');
+}
+function choose(p){
+  if(!p||isNaN(p.lat)||isNaN(p.lon))return;
+  pick[field]={lat:+p.lat,lon:+p.lon,label:p.label};
+  closeAll();updateBook();
+}
+async function search(q){
+  if(ac)ac.abort();ac=new AbortController();
+  $('res').innerHTML='<p class="m">Searching...</p>';
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=8&countrycodes=in&addressdetails=1&accept-language=en&q='+encodeURIComponent(q),{signal:ac.signal});
+    if(!r.ok)throw new Error('http');
+    const d=await r.json();
+    if($('q').value.trim()!==q)return;
+    rs=d.map(x=>({lat:parseFloat(x.lat),lon:parseFloat(x.lon),label:x.name||String(x.display_name).split(',')[0],sub:x.display_name}));
+    $('res').innerHTML=rs.length?rs.map((x,i)=>'<button class="card" data-a="pick" data-i="'+i+'"><b>'+esc(x.label)+'</b><span class="m">'+esc(x.sub)+'</span></button>').join(''):'<p class="m">No place found. Naam ya spelling badal kar dekho.</p>';
+  }catch(e){
+    if(e&&e.name==='AbortError')return;
+    $('res').innerHTML='<p class="err">Search nahi ho paya. Internet check karo aur dobara likho.</p>';
+  }
+}
+$('q').addEventListener('input',()=>{
+  clearTimeout(st);const q=$('q').value.trim();
+  if(ac)ac.abort();
+  if(q.length<3){$('res').innerHTML='';return}
+  st=setTimeout(()=>search(q),800);
+});
+$('pop').innerHTML=POP.map((x,i)=>'<button class="card" data-a="pop" data-i="'+i+'"><b>'+esc(x.label)+'</b></button>').join('');
+
+/* ---------- map picker ---------- */
+let map=null,rt=null,rn=0,cur=null;
+function openMap(){
+  $('mp').classList.add('on');$('mok').disabled=true;
+  if(typeof L==='undefined'){$('maddr').textContent='Map load nahi hua. Internet check karo, phir dobara kholo.';return}
+  const c=pick[field]||pick.from||pick.to||{lat:25.5941,lon:85.1376};
+  if(!map){
+    map=L.map('map').setView([c.lat,c.lon],14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+    map.on('moveend',rev);
+  }else{map.invalidateSize();map.setView([c.lat,c.lon],14)}
+  rev();
+}
+function rev(){
+  clearTimeout(rt);const n=++rn;
+  $('mok').disabled=true;$('maddr').textContent='Finding address...';
+  rt=setTimeout(async()=>{
+    const c=map.getCenter();let label='Pinned location ('+c.lat.toFixed(4)+', '+c.lng.toFixed(4)+')';
+    try{
+      const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=en&lat='+c.lat+'&lon='+c.lng);
+      if(r.ok){const d=await r.json();if(d&&d.display_name)label=d.display_name.split(',').slice(0,3).join(',').trim()}
+    }catch(e){}
+    if(n!==rn)return;
+    cur={lat:c.lat,lon:c.lng,label};
+    $('maddr').textContent=label;$('mok').disabled=false;
+  },800);
+}
+
+/* ---------- rides ---------- */
+const place=x=>esc(x.label);
+function rideHtml(r,mode){
+  let h='<div class="card" style="cursor:default"><span class="tag">'+esc({requested:'Waiting for captain',accepted:'Captain on the way',done:'Completed',cancelled:'Cancelled'}[r.status]||r.status)+'</span>'
+   +'<p style="margin:8px 0 2px"><b style="font-size:17px;display:inline">'+place(r.from)+'</b> → <b style="font-size:17px;display:inline">'+place(r.to)+'</b></p>'
+   +'<p class="m" style="margin:2px 0">'+r.km.toFixed(1)+' km · '+inr(r.fare)+' · '+esc(r.pay)+'</p>';
+  if(mode==='cust'&&r.cap)h+='<p style="margin:6px 0">Captain: <b style="display:inline;font-size:16px">'+esc(r.cap.name)+'</b> ('+esc(r.cap.vehicle)+') <a href="tel:'+esc(r.cap.phone)+'">'+esc(r.cap.phone)+'</a></p>';
+  if(mode==='cap')h+='<p style="margin:6px 0">Customer: '+esc(r.cust)+' <a href="tel:'+esc(r.phone)+'">'+esc(r.phone)+'</a></p>';
+  if(mode==='cust'&&r.status==='requested')h+='<button class="btn alt" data-a="cancel" data-id="'+r.id+'">Cancel ride</button>';
+  if(mode==='req')h+='<button class="btn" data-a="accept" data-id="'+r.id+'">Accept ride</button>';
+  if(mode==='cap'&&r.status==='accepted')h+='<button class="btn" data-a="done" data-id="'+r.id+'">Complete ride</button>';
+  return h+'</div>';
+}
+function render(){
+  if(!me)return;
+  if(role==='customer'){
+    const mine=myR.slice().sort((a,b)=>b.id-a.id);
+    $('mine').innerHTML=mine.length?mine.map(r=>rideHtml(r,'cust')).join(''):'<p class="m">Abhi koi ride nahi. Upar se pehli ride book karo.</p>';
+  }else{
+    const c=cap||{};
+    $('cn').textContent='Captain '+me.name+(c.vehicle?' · '+c.vehicle:'');
+    if(c.status!=='approved'){
+      $('act').innerHTML='';
+      $('req').innerHTML='<p class="m">'+(c.status==='rejected'?'Admin ne aapka request reject kiya hai.':'Admin approval ka intezaar hai. Approve hote hi ride requests yahin dikhenge.')+'</p>';
+      return;
+    }
+    const act=actA.filter(r=>r.status==='accepted');
+    const req=reqA.filter(r=>r.status==='requested').sort((a,b)=>b.id-a.id);
+    $('act').innerHTML=act.length?'<h3>Your active ride</h3>'+act.map(r=>rideHtml(r,'cap')).join(''):'';
+    $('req').innerHTML=req.length?req.map(r=>rideHtml(r,act.length?'':'req')).join(''):'<p class="m">Abhi koi request nahi. Naye rides yahin dikhenge.</p>';
+  }
+}
+function upd(id,fn){
+  if(!DB)return;
+  DB.ref('rides/'+id).transaction(r=>r?(fn(r)?r:undefined):r).catch(()=>alert('Update nahi hua. Internet check karo.'));
+}
+
+/* ---------- clicks ---------- */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;
+  const a=b.dataset.a,id=Number(b.dataset.id),i=Number(b.dataset.i);
+  if(a==='home'){show('home')}
+  else if(a==='role')startRole(b.dataset.r);
+  else if(a==='reg')register();
+  else if(a==='mode')setMode(mode==='login'?'signup':'login');
+  else if(a==='out'){if(AU)AU.signOut();show('home')}
+  else if(a==='pf')openPicker('from');
+  else if(a==='pt')openPicker('to');
+  else if(a==='loc')locate();
+  else if(a==='close')closeAll();
+  else if(a==='map')openMap();
+  else if(a==='mback')$('mp').classList.remove('on');
+  else if(a==='mok'){if(cur)choose(cur)}
+  else if(a==='pick')choose(rs[i]);
+  else if(a==='pop')choose(POP[i]);
+  else if(a==='pay'){pay=b.dataset.v;document.querySelectorAll('[data-a="pay"]').forEach(x=>x.classList.toggle('sel',x===b))}
+  else if(a==='book'){
+    if(!pick.from||!pick.to||!me)return;
+    const d=km(pick.from,pick.to);if(d<0.05)return;
+    if(!DB){alert('Database connect nahi hai.');return}
+    const id=Date.now();
+    DB.ref('rides/'+id).set({id,cuid:me.uid,cust:me.name||me.phone,phone:me.phone,from:pick.from,to:pick.to,km:d,fare:fare(d),pay,status:'requested'}).catch(()=>alert('Ride book nahi hui. Internet check karo.'));
+    pick.to=null;updateBook();
+  }
+  else if(a==='cancel')upd(id,r=>r.status==='requested'?(r.status='cancelled',true):false);
+  else if(a==='accept'){
+    const c=cap||{};
+    if(c.status!=='approved'||actA.some(x=>x.status==='accepted'))return;
+    upd(id,r=>{if(r.status!=='requested')return false;r.status='accepted';r.capuid=me.uid;r.cap={name:me.name,phone:me.phone,vehicle:c.vehicle||''};return true});
+  }
+  else if(a==='done')upd(id,r=>r.status==='accepted'?(r.status='done',true):false);
+});
+initDb();
+updateBook();
+</script>
+</body>
+</html>
